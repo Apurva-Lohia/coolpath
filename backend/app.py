@@ -1,4 +1,5 @@
 """FastAPI serves the existing map and real PostgreSQL-backed NetworkX routing."""
+import mimetypes
 from threading import Lock
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -8,6 +9,10 @@ from .config import ROOT, engine
 from .repository import ping, load_weighted_roads
 from .routing import road_graph, nearest, solve, network_display
 from .places import PLACES
+
+# Windows can register these as text/plain, which browsers refuse to run as modules.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/javascript", ".mjs")
 
 class PointInput(BaseModel):
     lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
@@ -92,6 +97,8 @@ def create_app(service=None):
     def stylesheet():
         return FileResponse(ROOT/"dist"/"style.css",media_type="text/css")
 
+    # The 3D view computes its own time-of-day shade in the browser and needs no database.
+    app.mount("/3d",StaticFiles(directory=ROOT/"dist"/"3d",html=True),name="walk3d")
     app.mount("/vendor",StaticFiles(directory=ROOT/"dist"/"vendor"),name="vendor")
     return app
 

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#174d40"><meta name="description" content="Walk through a miniature 3D Darlington and find the shadiest way at any time of day."><title>CoolPath 3D · Darlington</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script><script type="module" src="main.js"></script></head>
+<body>
+<main id="view" aria-label="3D walking view of Darlington"></main>
+<aside class="panel" aria-label="Plan your walk">
+<header><a class="logo" href="../" title="Back to the 2D map"><span>↗</span>CoolPath 3D</a><small>DARLINGTON, SYDNEY</small></header>
+<form id="plan"><label><b class="dot a">A</b><input id="from" list="places" aria-label="Starting point" autocomplete="off" placeholder="Start: a street or building"></label><label><b class="dot b">B</b><input id="to" list="places" aria-label="Destination" autocomplete="off" placeholder="Destination"></label><datalist id="places"></datalist>
+<div class="row"><button type="button" id="swap">⇅ Swap</button><button type="button" id="pick">⊙ Pick spots</button></div></form>
+<div class="when"><div class="row"><input type="date" id="date" aria-label="Date"><strong id="clock"></strong><button type="button" id="play" aria-label="Play the day">▶</button></div><input type="range" id="time" min="300" max="1260" step="5" aria-label="Time of day"><div class="ends"><span>5 am</span><span id="sun"></span><span>9 pm</span></div></div>
+<label class="slide">How much detour for shade?<input type="range" id="pref" min="0" max="6" step="1" value="3"></label>
+<section id="cards" aria-label="Routes" aria-live="polite"></section><p id="verdict" role="status"></p>
+<div class="row"><button type="button" id="start" class="main">Walk this route</button><button type="button" id="above">From above (V)</button></div>
+<details><summary>What is real here?</summary><p id="about"></p></details><small class="credit">Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, Overture Maps · trees © City of Sydney</small>
+</aside>
+<nav class="who" aria-label="Who you are"><div id="faces"></div><label><input type="checkbox" id="together" checked> Bring everyone</label></nav>
+<div class="hud"><div id="where"></div><label>Speed <input type="range" id="speed" min="2" max="20" value="7" aria-label="Walking speed"></label><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk · drag to turn · <kbd>Shift</kbd> run · <kbd>C</kbd> eyes · <kbd>V</kbd> above</span></div>
+<canvas id="mini" width="360" height="360" aria-label="Small map; click to go there"></canvas>
+<div id="loading">Building Darlington…</div>
+</body></html>

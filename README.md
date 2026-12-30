@@ -14,6 +14,30 @@ Enter the database password privately at the masked prompt. The launcher default
 
 If private PostgreSQL connection variables are already configured, `npm start` launches the same backend. No credentials are embedded in the edited ingestion/processing scripts. Do not send passwords in chat.
 
+## Walk it in 3D
+
+A miniature 3D Darlington (about 2.5 x 2.1 km, from Eveleigh to Victoria Park) that you can walk through, with the shade of buildings and trees at any date and time. It compares three routes: the shadiest one right now, the 2D canopy route, and the shortest.
+
+```powershell
+python scripts/serve_3d.py
+```
+
+This opens http://127.0.0.1:8100/3d/. It needs Python and a browser, but no database and no installs. When the 2D app is running, the same page is at http://127.0.0.1:8765/3d/, and the "Walk this trip in 3D" link carries your two places across.
+
+Keys: **W A S D** walk, **drag** or **arrows** turn, **Shift** run, **C** see through your character's eyes, **V** view from above (then click to go somewhere). The small map is clickable too.
+
+How it works (`dist/3d/engine.mjs`): NOAA sun equations for Sydney, daylight saving included. From points about every 4 m along each street, at head height, a ray goes toward the sun. A building stops it; a tree crown dims it by its thickness. The route cost has the same form as the 2D app, `length x (1 + preference x exposed share)`, but "exposed" means in the sun at that time instead of outside the canopy.
+
+**What is estimated.** Shade depends on height, and most heights are not measured yet:
+
+- Buildings: 110 of 4,412 building pieces have a height in the map, 1,535 use the number of floors x 3.2 m, and 2,767 are guessed from the type of building.
+- Trees: positions and crown widths are the City of Sydney inventory in `data/trees.json`, plus 1,035 trees from OpenStreetMap (mostly campus). Heights are guessed from crown width. If you still have the original `sydney_trees.geojson`, `python scripts/build_scene3d.py --trees sydney_trees.geojson` uses the council's `TreeHeight` field where it finds one. That option has not been run on the real file.
+- Ground: SRTM satellite heights, smoothed, so only the shape of the hills. Bridges over the railway are drawn at ground level.
+- Parked cars, colours, windows and doors are made up. Many private garden trees are missing.
+- Light through a crown falls by exp(-0.35 per metre), an assumption. Only direct sun is counted, not heat.
+
+The 3D page routes on `data/graph.json` (6,315 nodes) and its canopy scores, not on the smaller PostGIS tables, so its 2D route can differ from the one in the 2D app. Rebuild the scene with `python scripts/build_scene3d.py` (`pip install pyarrow numpy scipy shapely pillow`, needs internet). Extra data: Overture Maps 2026-12-16 (buildings and streets, ODbL, © OpenStreetMap contributors), Terrain Tiles (SRTM). three.js is MIT.
+
 ## Original data and topology
 
 The original `darlington_streets` table contains 1,284 records. Original ingestion omitted OSM edge identifiers. `ingest_map.recover_topology` reconstructs the original walking graph offline from the retained place boundary and Overpass cache, following the pinned OSMnx 2.1.1 construction sequence. All 1,284 stored street geometries and lengths uniquely match the 434-node cached graph.

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#174d40"><meta name="description" content="Walk through a miniature 3D Darlington and find the shadiest way at any time of day."><title>CoolPath 3D · Darlington</title>
 <link rel="stylesheet" href="style.css">
-<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script><script type="module" src="main.js"></script></head>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/addons/"}}</script><script type="module" src="main.js"></script></head>
 <body>
 <main id="view" aria-label="3D walking view of Darlington"></main>
 <aside class="panel" aria-label="Plan your walk">
@@ -12,10 +12,14 @@
 <label class="slide">How much detour for shade?<input type="range" id="pref" min="0" max="6" step="1" value="3"></label>
 <section id="cards" aria-label="Routes" aria-live="polite"></section><p id="verdict" role="status"></p>
 <div class="row"><button type="button" id="start" class="main">Walk this route</button><button type="button" id="above">From above (V)</button></div>
+<fieldset class="look"><legend>How it looks</legend><div class="row"><button type="button" data-look="photo" aria-pressed="false">Real photo</button><button type="button" data-look="drawn" aria-pressed="true">Drawn</button><button type="button" data-look="google" aria-pressed="false">Google 3D</button></div>
+<div id="keybox" hidden><p>Shows the real buildings, with your own Google Maps key. The key stays in this browser. Google gives 1,000 free loads a month (checked Dec 2026), then charges your account. <b>Set a daily limit of 30 in Google Cloud first.</b></p><div class="row"><input id="gkey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key" aria-label="Google Maps key"><button type="button" id="gkeygo">Show</button></div></div>
+<div id="liftbox" hidden><label class="slide">Move Google's town up or down<input type="range" id="lift" min="-5" max="5" step="0.1" value="0"></label><button type="button" id="gkeyforget">Forget my key</button></div><p id="lookmsg" role="status"></p></fieldset>
 <details><summary>What is real here?</summary><p id="about"></p></details><small class="credit">Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, Overture Maps · trees © City of Sydney</small>
 </aside>
 <nav class="who" aria-label="Who you are"><div id="faces"></div><label><input type="checkbox" id="together" checked> Bring everyone</label></nav>
 <div class="hud"><div id="where"></div><label>Speed <input type="range" id="speed" min="2" max="20" value="7" aria-label="Walking speed"></label><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk · drag to turn · <kbd>Shift</kbd> run · <kbd>C</kbd> eyes · <kbd>V</kbd> above</span></div>
+<div id="credits" hidden><b></b> <span></span></div>
 <canvas id="mini" width="360" height="360" aria-label="Small map; click to go there"></canvas>
 <div id="loading">Building Darlington…</div>
 </body></html>

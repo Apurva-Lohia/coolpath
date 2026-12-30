@@ -8,7 +8,7 @@ import { pairs, rand, CARS } from "./town.js";
 
 const S = 300, tuft = hedgeTuft();
 export function makeLife({ town, world, scene }) {
-  let zone = null;
+  let zone = null, bare = false;
   const lights = town.raw.lights.map(([x, y, a]) => [x / 10, y / 10, a / 100]);
   function drop() {
     if (!zone) return; const keep = new Set([tuft, zone.model]);
@@ -20,9 +20,8 @@ export function makeLife({ town, world, scene }) {
     const plain = new THREE.Group(), mirror = new THREE.Group(); plain.position.set(ox, oy, 0); mirror.position.set(ox + S, oy, 0); mirror.scale.x = -1; scene.add(plain, mirror);
     const flip = (x, y) => [ox + S - x, y - oy], clear = (x, y, r) => x > r && y > r && x < S - r && y < S - r && world.clear(x + ox, y + oy, r);
     const doors = world.blocks.flatMap(k => k.doors || []).filter(d => here(d.x, d.y, 3));
-    // where the painted ground is green, plants can grow
-    const px = 600, data = world.picture(ox, oy, S, px, false).getContext("2d").getImageData(0, 0, px, px).data;
-    const isLawn = (x, y) => { const i = (Math.min(px - 1, Math.max(0, Math.floor((1 - y / S) * px))) * px + Math.min(px - 1, Math.max(0, Math.floor(x / S * px)))) * 4; return data[i + 1] > data[i] + 22; };
+    // where the ground is green, plants can grow
+    const isLawn = world.lawns(ox, oy, S);
     // made-up front gardens: hedge tufts and flower beds beside the doors that have lawn in front
     const hedges = [], beds = [];
     for (const d of doors) {
@@ -44,10 +43,13 @@ export function makeLife({ town, world, scene }) {
     // words would read backwards in a mirror, so turn their pictures round
     mirror.traverse(o => { if (o.geometry?.type === "PlaneGeometry" && o.material?.map) { const uv = o.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); } });
     zone = { cx, cy, ox, oy, mirror, plain, folk, grown, night, flock, sky, model, turn: 0, nightNow: -1 };
+    for (const o of plain.children) if (!o.isGroup) o.visible = !bare;
     plain.children.filter(o => o.isGroup).forEach(o => { o.userData.bird = true; });
   }
   const local = (p) => ({ x: zone.ox + S - p.x, y: p.y - zone.oy });
   return {
+    /** Leave out the made-up plants and lamps (Google's model has the real ones). */
+    bare(on) { bare = on; },
     settle, get zone() { return zone; },
     /** True when you have walked far enough from the middle that the square should follow. */
     stale: (x, y) => !zone || Math.hypot(x - zone.cx, y - zone.cy) > 105,

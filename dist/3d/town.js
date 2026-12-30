@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { within } from "./engine.mjs";
 import { U, textured, foliage, broadleafCrown } from "./scenery.js";
+import { makePhoto } from "./photo.js";
 
 const BLOCK = 100, TILE = 200, FLOOR = 3.2, BODY = 0.35;
 const LEAF = ["#5fae3a", "#74c043", "#4f9f3c", "#86c94d", "#9fcb4a", "#549a48"], BRICK = ["#b5654a", "#a8573f", "#c27a5a", "#f3e3c0", "#f6d98c", "#f4efe3", "#bcd6c4", "#e8b08a", "#a5533c", "#e9dcc6", "#a9cfe0", "#f0bfa0"];
@@ -55,7 +56,7 @@ function facade(glow) {
 
 export function makeTown(town, scene, renderer) {
   const raw = town.raw, gz = (x, y) => town.groundZ(x, y);
-  const lambert = (o = {}) => new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), paint = lambert(), leaf = foliage(), shiny = new THREE.MeshPhongMaterial({ vertexColors: true, specular: "#9fb4c4", shininess: 70 });
+  const lambert = (o = {}) => new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), paint = lambert(), leaf = foliage(), bushy = lambert(), shiny = new THREE.MeshPhongMaterial({ vertexColors: true, specular: "#9fb4c4", shininess: 70 });
   const walls = textured(lambert({ map: facade(), emissiveMap: facade(true), emissive: "#ffffff", emissiveIntensity: 0, side: THREE.DoubleSide }), "wall"), deck = textured(lambert({ side: THREE.DoubleSide }), "roof");
   const models = { crown: crown(), leafy: broadleafCrown(), car: carModel(), trunk: join([[new THREE.CylinderGeometry(0.7, 1, 1, 7).rotateX(Math.PI / 2).translate(0, 0, 0.5), "#85644b"]]),
     door: join([[new THREE.BoxGeometry(0.1, 1.2, 2.3), "#f8f5ec"], [new THREE.BoxGeometry(0.16, 0.94, 2.14), "#ffffff"]]) };
@@ -72,6 +73,7 @@ export function makeTown(town, scene, renderer) {
   for (const w of ways) if (w.k !== "rail") along(w.xy, 4, (x, y) => { const k = key(x, y); if (!roadPts.has(k)) roadPts.set(k, []); roadPts.get(k).push([x, y]); });
   const nearRoad = (x, y) => { let d = 60; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const p of roadPts.get(key(x + i * 25, y + j * 25)) || []) d = Math.min(d, Math.hypot(p[0] - x, p[1] - y)); return d; };
 
+  const size = Math.max(town.x1 - town.x0, town.y1 - town.y0), everything = new THREE.Group(); scene.add(everything);   // the whole drawn town
   function many(geom, items, place, material = paint) {
     if (!items.length) return null;
     const m = new THREE.InstancedMesh(geom, material, items.length), o = new THREE.Object3D(), c = new THREE.Color();
@@ -118,26 +120,27 @@ export function makeTown(town, scene, renderer) {
       }
     }
     const g = new THREE.Group();
+    r.uv = []; for (let i = 0; i < r.pos.length; i += 3) r.uv.push((r.pos[i] - town.x0) / size, (r.pos[i + 1] - town.y0) / size);
     for (const [d, m] of [[w, walls], [r, deck]]) if (d.pos.length) {
       const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(d.pos, 3)); geo.setAttribute("color", new THREE.Float32BufferAttribute(d.col, 3));
       if (d.uv) geo.setAttribute("uv", new THREE.Float32BufferAttribute(d.uv, 2)); geo.computeVertexNormals();
-      const mesh = new THREE.Mesh(geo, m); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+      const mesh = new THREE.Mesh(geo, m); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh); if (d === r) { g.userData.roof = mesh; geo.computeBoundingBox(); }
     }
     const dm = many(models.door, doors, d => ({ p: [d.x, d.y, d.z + 1.12], a: d.a, c: pick(DOORS, d.i) })); if (dm) g.add(dm);
     g.userData.doors = doors; return g;
   }
   function fill(k) {
-    const g = new THREE.Group(), houses = buildingMesh(k.b); k.doors = houses.userData.doors; g.add(houses);
+    const g = new THREE.Group(), houses = buildingMesh(k.b); k.doors = houses.userData.doors; k.roof = houses.userData.roof; g.add(houses);
     const trunkR = (t) => clamp(t.h * 0.02, 0.1, 0.42);
+    k.parked = many(models.car, k.c, c => ({ p: [c.x, c.y, gz(c.x, c.y)], a: c.a, c: pick(CARS, c.i) }), shiny); if (k.parked) { k.parked.visible = look === "drawn"; g.add(k.parked); }
     for (const m of [
       many(models.trunk, k.t, t => ({ p: [t.x, t.y, t.z - 0.2], s: [trunkR(t), trunkR(t), t.low + t.rz * 0.8 + 0.2] })),
-      many(models.car, k.c, c => ({ p: [c.x, c.y, gz(c.x, c.y)], a: c.a, c: pick(CARS, c.i) }), shiny),
     ]) if (m) g.add(m);
     // two sets of crowns: real leaves close by, plain shapes further away
     k.near = many(models.leafy, k.t, t => ({ p: [t.x, t.y, t.z + t.low], a: rand(t.x) * 6.28, s: [t.r, t.r, t.h - t.low], c: pick(LEAF, t.x + t.y) }), leaf);
-    k.far = many(models.crown, k.t, t => ({ p: [t.x, t.y, t.cz], a: rand(t.x) * 6.28, s: [t.r, t.r, t.rz], c: pick(LEAF, t.x + t.y) }));
+    k.far = many(models.crown, k.t, t => ({ p: [t.x, t.y, t.cz], a: rand(t.x) * 6.28, s: [t.r, t.r, t.rz], c: pick(LEAF, t.x + t.y) }), bushy);
     if (k.near) { k.near.visible = false; g.add(k.near, k.far); }
-    k.group = g; scene.add(g);
+    k.group = g; everything.add(g); dress(k);
   }
 
   // ---------- ground: painted from the map ----------
@@ -166,14 +169,43 @@ export function makeTown(town, scene, renderer) {
     }
     return cv;
   }
-  const size = Math.max(town.x1 - town.x0, town.y1 - town.y0), overview = picture(town.x0, town.y0, size, 2048, false);
+  const overview = picture(town.x0, town.y0, size, 2048, false);
   const far = new THREE.CanvasTexture(overview); far.colorSpace = THREE.SRGBColorSpace; far.anisotropy = 8;
   const farMat = textured(new THREE.MeshLambertMaterial({ map: far }), "ground"), tiles = [];
   for (let x = town.x0; x < town.x1; x += TILE) for (let y = town.y0; y < town.y1; y += TILE) {
     const n = 20, g = new THREE.PlaneGeometry(TILE, TILE, n, n).translate(x + TILE / 2, y + TILE / 2, 0), p = g.attributes.position, uv = g.attributes.uv, wide = uv.clone();
     for (let i = 0; i < p.count; i++) { p.setZ(i, gz(p.getX(i), p.getY(i))); wide.setXY(i, (p.getX(i) - town.x0) / size, (p.getY(i) - town.y0) / size); }
     g.computeVertexNormals(); const own = uv.clone(); g.setAttribute("uv", wide);
-    const m = new THREE.Mesh(g, farMat); m.receiveShadow = true; scene.add(m); tiles.push({ x: x + TILE / 2, y: y + TILE / 2, x0: x, y0: y, m, own, wide, sharp: null });
+    const m = new THREE.Mesh(g, farMat); m.receiveShadow = true; everything.add(m); tiles.push({ x: x + TILE / 2, y: y + TILE / 2, x0: x, y0: y, m, own, wide, sharp: null, shot: null });
+  }
+
+  // ---------- the real aerial photo on the ground and on the roofs ----------
+  const photo = makePhoto(town, size); let look = "drawn", wide = null, asked = null, busy = 0;
+  /** Give the ground tile or block the best surface we have for the chosen look. */
+  function dress(o) {
+    if (o.m) { const air = look === "photo" && wide; o.m.material = air ? o.shot?.mat || wide.ground : o.sharp || farMat; o.m.geometry.setAttribute("uv", !air && o.sharp ? o.own : o.wide); }
+    else { if (o.roof) o.roof.material = look === "photo" && wide ? o.shot?.mat || wide.roof : deck; if (o.parked) o.parked.visible = look === "drawn"; }
+  }
+  const forget = (o) => { if (o.shot?.mat) { o.shot.mat.map.dispose(); o.shot.mat.dispose(); } o.shot = null; };
+  function shoot(o, x0, y0, S, px, z, sides) {
+    if (busy > 3 || o.wait || (o.shot && o.shot.z >= z)) return; busy++; o.wait = true;
+    photo.square(x0, y0, S, px, z).then(cv => { forget(o); o.shot = { z, mat: photo.material(cv, x0, y0, S, sides) }; }).catch(() => { o.shot ||= { z, mat: null }; }).finally(() => { busy--; o.wait = false; dress(o); });
+  }
+  /** "photo" or "drawn". Rejects if the photo service can't be reached; the drawn town stays. */
+  async function setLook(want) {
+    if (want === "photo" && !wide) {
+      asked ||= photo.square(town.x0, town.y0, size, 2048, 17); let cv; try { cv = await asked; } catch (e) { asked = null; throw e; }
+      wide ||= { cv, ground: photo.material(cv, town.x0, town.y0, size), roof: photo.material(cv, town.x0, town.y0, size, THREE.DoubleSide) };
+    }
+    look = want; for (const m of [leaf, bushy]) m.color.set(look === "photo" ? "#b4ac9c" : "#ffffff");   // calmer greens beside the photo
+    for (const o of tiles) dress(o); for (const k of blocks) if (k.group) dress(k);
+  }
+  /** Is it grass here? Read from the photo when that is showing, else from the drawn map. */
+  function lawns(x0, y0, S) {
+    const n = 600, air = look === "photo", cv = air ? document.createElement("canvas") : picture(x0, y0, S, n, false), g = cv.getContext("2d");
+    if (air) { const k = wide.cv.width / size; cv.width = cv.height = n; g.drawImage(wide.cv, (x0 - town.x0) * k, wide.cv.height - (y0 + S - town.y0) * k, S * k, S * k, 0, 0, n, n); }
+    const d = g.getImageData(0, 0, n, n).data, at = (v) => Math.min(n - 1, Math.max(0, Math.floor(v / S * n)));
+    return (x, y) => { const i = (at(S - y) * n + at(x)) * 4; return air ? d[i + 1] > d[i] + 5 && d[i + 1] > d[i + 2] + 14 && d[i + 1] > 70 : d[i + 1] > d[i] + 22; };
   }
 
   /** Show what is within `reach` of (x, y). Builds at most a few blocks per call so that walking stays smooth. */
@@ -184,19 +216,24 @@ export function makeTown(town, scene, renderer) {
     near.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
     for (const k of near) { if (left-- <= 0) break; fill(k); changed = true; }
     for (const k of blocks) if (k.near && k.group.visible) { const leafy = reach < 500 && Math.hypot(k.x - x, k.y - y) < 150; if (k.near.visible !== leafy) { k.near.visible = leafy; k.far.visible = !leafy; changed = true; } }
-    let art = budget > 5 ? 99 : 1;
+    if (look === "photo") {
+      const far = (o) => Math.max(Math.abs(o.x - x), Math.abs(o.y - y));
+      for (const t of [...tiles].sort((a, b) => far(a) - far(b))) if (far(t) < 280) shoot(t, t.x0, t.y0, TILE, far(t) < 160 ? 1600 : 800, far(t) < 160 ? 20 : 19); else if (far(t) > 420 && t.shot) { forget(t); dress(t); }
+      for (const k of blocks) if (k.roof && far(k) < 260) { const b = k.roof.geometry.boundingBox, S = Math.max(b.max.x - b.min.x, b.max.y - b.min.y); shoot(k, b.min.x, b.min.y, S, Math.min(1024, Math.ceil(S * 4)), 19, THREE.DoubleSide); } else if (k.shot && far(k) > 420) { forget(k); dress(k); }
+    }
+    let art = look === "photo" ? 0 : budget > 5 ? 99 : 1;
     for (const t of tiles) {
       const d = Math.max(Math.abs(t.x - x), Math.abs(t.y - y));
       if (d < 280 && !t.sharp && art-- > 0) {
         const tex = new THREE.CanvasTexture(picture(t.x0, t.y0, TILE, 1024, true)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        t.sharp = textured(new THREE.MeshLambertMaterial({ map: tex }), "ground"); t.m.material = t.sharp; t.m.geometry.setAttribute("uv", t.own);
-      } else if (d > 420 && t.sharp) { t.sharp.map.dispose(); t.sharp.dispose(); t.sharp = null; t.m.material = farMat; t.m.geometry.setAttribute("uv", t.wide); }
+        t.sharp = textured(new THREE.MeshLambertMaterial({ map: tex }), "ground"); dress(t);
+      } else if (d > 420 && t.sharp) { t.sharp.map.dispose(); t.sharp.dispose(); t.sharp = null; dress(t); }
     }
     const was = changed; changed = false; return { changed: was, waiting: near.length - Math.min(near.length, budget) };
   }
 
   // ---------- where you can stand ----------
-  const carsNear = (x, y) => { const out = []; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = home(x + i * 6, y + j * 6); if (!out.includes(k)) out.push(k); } return out.flatMap(k => k.c); };
+  const carsNear = (x, y) => { if (look !== "drawn") return []; const out = []; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = home(x + i * 6, y + j * 6); if (!out.includes(k)) out.push(k); } return out.flatMap(k => k.c); };
   /** The thing in the way at (x, y), as the direction you can slide along it; null if the spot is free. */
   function obstacle(x, y) {
     if (x < town.x0 + 3 || y < town.y0 + 3 || x > town.x1 - 3 || y > town.y1 - 3) return [0, 0];
@@ -231,7 +268,7 @@ export function makeTown(town, scene, renderer) {
   const inHouse = (x, y, z) => (town.cellAt(x, y)?.b || []).some(b => z < b.base + b.h + 0.3 && z > (b.low ? b.base + b.low - 0.3 : -1e9) && within(b, x, y));
   const inCrown = (x, y, z) => (town.cellAt(x, y)?.t || []).some(t => ((x - t.x) / t.r) ** 2 + ((y - t.y) / t.r) ** 2 + ((z - t.cz) / t.rz) ** 2 < 0.95);
   const night = (v) => { walls.emissiveIntensity = v * 0.85; };
-  return { night, clear, picture, carGeometry: models.car, around, obstacle, free: (x, y) => !obstacle(x, y), inHouse, inCrown, overview, size, tiles, ways, blocks };
+  return { night, clear, lawns, setLook, everything, get look() { return look; }, get photoCanvas() { return look === "photo" ? wide.cv : null; },  carGeometry: models.car, around, obstacle, free: (x, y) => !obstacle(x, y), inHouse, inCrown, overview, size, tiles, ways, blocks };
 }
 export function pairs(p) { const out = []; for (let i = 0; i < p.length; i += 2) out.push([p[i] / 10, p[i + 1] / 10]); return out; }
 function along(xy, step, f) {

@@ -42,6 +42,18 @@ export function makeWalk({ town, view, onStatus, onPick, isPicking }) {
     aim(lit.x > 1e8 ? me.x : lit.x, lit.y > 1e8 ? me.y : lit.y, lit.r || 190, true); status();
   }
 
+  // ---------- how the town looks: drawn, the real aerial photo, or Google's 3D model ----------
+  let google = null;
+  async function setLook(want, { key, onFail } = {}) {
+    if (want === "google") {
+      if (!google) { const { makeGoogle } = await import("./google.js"); google = makeGoogle({ town, scene, camera, renderer, key, onChange: () => { renderer.shadowMap.needsUpdate = true; }, onFail }); }
+      if (world.look === "photo") await world.setLook("drawn");
+    } else await world.setLook(want);
+    const real = want === "google"; world.everything.visible = !real; if (google) google.group.visible = real; life.bare(real);
+    if (life.zone) life.settle(life.zone.cx, life.zone.cy); world.around(me.x, me.y, SEE, 99); renderer.shadowMap.needsUpdate = true;
+  }
+  function dropGoogle() { google?.dispose(); google = null; }
+
   // ---------- routes and pins ----------
   const ribbons = new THREE.Group(), pins = new THREE.Group(); scene.add(ribbons, pins); let path = null;
   const empty = (g) => { for (const m of [...g.children]) { g.remove(m); m.geometry.dispose(); m.material.dispose(); } };
@@ -192,8 +204,9 @@ export function makeWalk({ town, view, onStatus, onPick, isPicking }) {
     for (const m of pins.children) m.visible = above || Math.hypot(m.userData.at[0] - me.x, m.userData.at[1] - me.y) > 22;   // not in your face
     marker.visible = above; marker.position.set(me.x, me.y, me.z + 10 + Math.sin(t / 300)); marker.rotation.z = t / 900; ball.position.set(camera.position.x + dir.x * 1500, camera.position.y + dir.y * 1500, camera.position.z + dir.z * 1500); heaven.mesh.position.copy(camera.position);
     if (t > checkAt) { checkAt = t + 40; const p = people[turnOf++ % people.length]; if (p === lead || together) p.sunny = town.light(p.x, p.y, gz(p.x, p.y) + 0.8 * p.spec.h, dir) > 0.5; if (turnOf % 4 === 0) status(); }
+    if (google?.group.visible) { camera.updateMatrixWorld(); google.update(); }
     renderer.render(scene, camera);
   }
   resize(); requestAnimationFrame((t) => { t0 = t; frame(t); });
-  return { setSun, setRoutes, setPins, goToStart, standAt, lookFromAbove, choose, bring, me, free, world, life, faces: portraits(), family: FAMILY, setSpeed(v) { speed = v; }, get above() { return above; }, get eyes() { return eyes; }, set pitch(v) { me.pitch = v; }, info: renderer.info, renderer, scene, camera };
+  return { setLook, dropGoogle, get google() { return google; }, setSun, setRoutes, setPins, goToStart, standAt, lookFromAbove, choose, bring, me, free, world, life, faces: portraits(), family: FAMILY, setSpeed(v) { speed = v; }, get above() { return above; }, get eyes() { return eyes; }, set pitch(v) { me.pitch = v; }, info: renderer.info, renderer, scene, camera };
 }

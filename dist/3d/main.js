@@ -78,12 +78,30 @@ async function start() {
   $("above").addEventListener("click", () => { walk.lookFromAbove(!walk.above); $("above").blur(); });
   $("together").addEventListener("change", () => { walk.bring($("together").checked); $("together").blur(); }); $("speed").addEventListener("input", () => walk.setSpeed(Number($("speed").value)));
 
+  // ---------- how the town looks ----------
+  const KEY = "coolpath-google-key", say = (t) => { $("lookmsg").textContent = t; }; let look = "drawn";
+  function credits() {
+    const box = $("credits"), [b, span] = box.children; box.hidden = look === "drawn"; b.textContent = look === "google" ? "Google Maps" : "";
+    span.textContent = look === "google" ? walk.google?.credits() || "" : "Aerial photo © State Government of NSW and Spatial Services (DCS), January 2021";
+  }
+  async function setLook(want) {
+    const key = localStorage.getItem(KEY); $("keybox").hidden = want !== "google" || !!(key && walk.google); if (want === "google" && !key) { $("gkey").focus(); return; }
+    say(want === "drawn" ? "" : "Loading…");
+    try { await walk.setLook(want, { key, onFail: () => { walk.dropGoogle(); setLook("photo").then(() => { $("keybox").hidden = false; say("Google did not accept that key. Check that the Map Tiles API and billing are on, and that this address is allowed for the key."); }); } }); look = want; $("keybox").hidden = true; say(want === "google" ? "Shade numbers and routes still use the map, not Google's model." : ""); }
+    catch (e) { console.warn(e); say(want === "photo" ? "The NSW photo service can't be reached, so this is the drawn town." : "Google's viewer could not start."); }
+    document.querySelectorAll("[data-look]").forEach(b => b.setAttribute("aria-pressed", b.dataset.look === look)); $("liftbox").hidden = look !== "google"; credits();
+  }
+  document.querySelectorAll("[data-look]").forEach(b => b.addEventListener("click", () => { b.blur(); setLook(b.dataset.look); })); setInterval(credits, 1000);
+  const useKey = () => { const v = $("gkey").value.trim(); if (!v) return; localStorage.setItem(KEY, v); $("gkey").value = ""; walk.dropGoogle(); setLook("google"); };
+  $("gkeygo").addEventListener("click", useKey); $("gkey").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); useKey(); } });
+  $("gkeyforget").addEventListener("click", () => { localStorage.removeItem(KEY); walk.dropGoogle(); setLook("photo").then(() => say("Your key is gone from this browser.")); }); $("lift").addEventListener("input", () => walk.google?.lift(Number($("lift").value)));
+
   // ---------- small map ----------
   const mini = $("mini"), g = mini.getContext("2d"), VIEW = 620, { overview, size } = walk.world, k = mini.width / VIEW;
   function drawMini() {
     const cx = walk.me.x, cy = walk.me.y, X = (x) => (x - cx + VIEW / 2) * k, Y = (y) => (cy - y + VIEW / 2) * k, s = overview.width / size;
-    g.fillStyle = "#93c95a"; g.fillRect(0, 0, 360, 360); g.drawImage(overview, (cx - VIEW / 2 - town.x0) * s, overview.height - (cy + VIEW / 2 - town.y0) * s, VIEW * s, VIEW * s, 0, 0, 360, 360);
-    g.fillStyle = "#a99a88"; for (const b of town.buildings) if (Math.abs(b.cx - cx) < VIEW * 0.6 && Math.abs(b.cy - cy) < VIEW * 0.6) { g.beginPath(); const r = b.rings[0]; for (let i = 0; i < r.length; i += 2) g.lineTo(X(r[i]), Y(r[i + 1])); g.fill(); }
+    g.fillStyle = "#93c95a"; g.fillRect(0, 0, 360, 360); g.drawImage(walk.world.photoCanvas || overview, (cx - VIEW / 2 - town.x0) * s, overview.height - (cy + VIEW / 2 - town.y0) * s, VIEW * s, VIEW * s, 0, 0, 360, 360);
+    g.fillStyle = "#a99a88"; if (!walk.world.photoCanvas) for (const b of town.buildings) if (Math.abs(b.cx - cx) < VIEW * 0.6 && Math.abs(b.cy - cy) < VIEW * 0.6) { g.beginPath(); const r = b.rings[0]; for (let i = 0; i < r.length; i += 2) g.lineTo(X(r[i]), Y(r[i + 1])); g.fill(); }
     g.lineJoin = "round"; for (const r of [...routes].sort((a, b) => (a.key === chosen) - (b.key === chosen))) if (r.route) { g.strokeStyle = r.color; g.lineWidth = r.key === chosen ? 7 : 3; g.beginPath(); r.route.path.forEach(p => g.lineTo(X(p[0]), Y(p[1]))); g.stroke(); }
     g.save(); g.translate(180, 180); g.rotate(-walk.me.yaw); g.fillStyle = "#174d40"; g.strokeStyle = "#fff"; g.lineWidth = 3; g.beginPath(); g.moveTo(15, 0); g.lineTo(-10, 10); g.lineTo(-5, 0); g.lineTo(-10, -10); g.closePath(); g.fill(); g.stroke(); g.restore();
     g.fillStyle = "#174d40"; g.font = "700 20px system-ui"; g.fillText("N", 172, 24);
@@ -91,8 +109,8 @@ async function start() {
   mini.addEventListener("click", (e) => { const b = mini.getBoundingClientRect(); walk.standAt(walk.me.x + ((e.clientX - b.left) / b.width - 0.5) * VIEW, walk.me.y + (0.5 - (e.clientY - b.top) / b.height) * VIEW); if (walk.above) walk.lookFromAbove(true); });
 
   const n = about.buildings, t = about.trees;
-  $("about").innerHTML = `Streets, building outlines and tree positions are real (OpenStreetMap via Overture Maps, City of Sydney trees). <b>Heights are mostly estimates:</b> of ${n.total.toLocaleString()} buildings, ${n.height_in_map} have a mapped height, ${n.from_floors.toLocaleString()} come from the number of floors, and ${n.guessed.toLocaleString()} are guessed from the type of building. ${t.with_real_height ? `${t.with_real_height.toLocaleString()} trees have the height the council recorded; the rest are guessed.` : "Tree heights are guessed from the crown width."} Ground heights are the NSW 5 m model. Street lights are the council's. People, traffic, parked cars, colours, windows, doors, hedges and flowers are made up. Some garden trees are missing. Routes are not checked for steps, access or safety.<br>© OpenStreetMap contributors, Overture Maps (ODbL) · City of Sydney trees and lights (CC BY 4.0) · ground heights © NSW Spatial Services · three.js (MIT)`;
-  setTime(); walk.goToStart(); setInterval(drawMini, 150); $("loading").hidden = true;
-  window.coolpath3d = { town, walk, get routes() { return routes; } };
+  $("about").innerHTML = `Streets, building outlines and tree positions are real (OpenStreetMap via Overture Maps, City of Sydney trees). <b>Heights are mostly estimates:</b> of ${n.total.toLocaleString()} buildings, ${n.height_in_map} have a mapped height, ${n.from_floors.toLocaleString()} come from the number of floors, and ${n.guessed.toLocaleString()} are guessed from the type of building. ${t.with_real_height ? `${t.with_real_height.toLocaleString()} trees have the height the council recorded; the rest are guessed.` : "Tree heights are guessed from the crown width."} Ground heights are the NSW 5 m model. Street lights are the council's. With <b>Real photo</b> on, the ground and roofs are the NSW Government's aerial photo from January 2021, so the cars you see painted on the road were really there, and some of that morning's shadows still show. <b>Walls, windows, doors</b>, people, traffic, hedges and flowers are made up. Some garden trees are missing. Routes are not checked for steps, access or safety.<br>© OpenStreetMap contributors, Overture Maps (ODbL) · City of Sydney trees and lights (CC BY 4.0) · ground heights © NSW Spatial Services · three.js (MIT)`;
+  setTime(); walk.goToStart(); setInterval(drawMini, 150); $("loading").hidden = true; setLook("photo");
+  window.coolpath3d = { town, walk, get routes() { return routes; }, get look() { return look; } };
 }
 start().catch((e) => { console.error(e); $("loading").textContent = `Could not start the 3D view: ${e.message}`; });

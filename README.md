@@ -36,7 +36,13 @@ How it works (`dist/3d/engine.mjs`): NOAA sun equations for Sydney, daylight sav
 - People, traffic, the school bus, parked cars, colours, windows, doors, hedges and flowers are made up.
 - Light through a crown falls by exp(-0.35 per metre), an assumption. Only direct sun is counted, not heat.
 
-The 3D page routes on `data/graph.json` (6,315 nodes) and its canopy scores, not on the smaller PostGIS tables, so its 2D route can differ from the one in the 2D app. Rebuild the scene with `python scripts/build_scene3d.py` (`pip install pyarrow numpy scipy shapely pillow`, needs internet). Extra data: Overture Maps 2026-12-16 (buildings and streets, ODbL, © OpenStreetMap contributors), City of Sydney trees and light poles (CC BY 4.0), ground heights © NSW Spatial Services. `neighbours.js`, `scenery.js` and `family.js` are copies from CoolPath 3D; `life.js` places them around you and mirrors them so that everyone keeps left. three.js is MIT.
+**How it looks.** Three choices in the panel:
+
+- **Real photo** (default): the NSW Government's aerial photo (about 7 cm per pixel, January 2021) on the ground and roofs, loaded live from `maps.six.nsw.gov.au`, never stored here. Walls are still made up. Without internet you get the drawn town. The NSW catalogue lists this imagery as CC BY 3.0, but a 2022 Spatial Services document says CC BY-ND 4.0, so ask them before using it commercially.
+- **Drawn**: the miniature painted from map data.
+- **Google 3D**: the real buildings from Google's Photorealistic 3D Tiles, with your own key. In Google Cloud: turn on billing, enable the **Map Tiles API**, make a key limited to that API and to your address (`http://127.0.0.1:8100/*`), and set a daily limit of 30 root tile requests. Each time you open it counts as one load; 1,000 a month are free, then US$6 per 1,000 (checked December 2026). The key is kept only in your browser. It has been tested with a stand-in server, not yet with Google itself. Shade and routes never read Google's model, because its rules forbid extracting data from it.
+
+The 3D page routes on `data/graph.json` (6,315 nodes) and its canopy scores, not on the smaller PostGIS tables, so its 2D route can differ from the one in the 2D app. Rebuild the scene with `python scripts/build_scene3d.py` (`pip install pyarrow numpy scipy shapely pillow`, needs internet). Extra data: Overture Maps 2026-12-16 (buildings and streets, ODbL, © OpenStreetMap contributors), City of Sydney trees and light poles (CC BY 4.0), ground heights © NSW Spatial Services. `neighbours.js`, `scenery.js` and `family.js` are copies from CoolPath 3D; `life.js` places them around you and mirrors them so that everyone keeps left. three.js is MIT, 3d-tiles-renderer (NASA-AMMOS) and the Draco decoder are Apache 2.0.
 
 ## Original data and topology
 

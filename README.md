@@ -28,15 +28,15 @@ Keys: **W A S D** walk, **drag** or **arrows** turn, **Shift** run, **C** see th
 
 How it works (`dist/3d/engine.mjs`): NOAA sun equations for Sydney, daylight saving included. From points about every 4 m along each street, at head height, a ray goes toward the sun. A building stops it; a tree crown dims it by its thickness. The route cost has the same form as the 2D app, `length x (1 + preference x exposed share)`, but "exposed" means in the sun at that time instead of outside the canopy.
 
-**What is estimated.** Shade depends on height, and most heights are not measured yet:
+**What is measured and what is not.**
 
-- Buildings: 110 of 4,412 building pieces have a height in the map, 1,535 use the number of floors x 3.2 m, and 2,767 are guessed from the type of building.
-- Trees: positions and crown widths are the City of Sydney inventory in `data/trees.json`, plus 1,035 trees from OpenStreetMap (mostly campus). Heights are guessed from crown width. If you still have the original `sydney_trees.geojson`, `python scripts/build_scene3d.py --trees sydney_trees.geojson` uses the council's `TreeHeight` field where it finds one. That option has not been run on the real file.
-- Ground: SRTM satellite heights, smoothed, so only the shape of the hills. Bridges over the railway are drawn at ground level.
-- Parked cars, colours, windows and doors are made up. Many private garden trees are missing.
+- Buildings: outlines are real, but most heights are not measured. 110 of 4,412 building pieces have a height in the map, 1,535 use the number of floors x 3.2 m, and 2,767 are guessed from the type of building.
+- Trees: 8,965 have the position, height and crown width that the City of Sydney recorded. Another 1,031 come from OpenStreetMap (mostly campus) with a guessed size. Many private garden trees are missing.
+- Ground: the NSW 5 m elevation model, without buildings and trees. Street lights: City of Sydney.
+- People, traffic, the school bus, parked cars, colours, windows, doors, hedges and flowers are made up.
 - Light through a crown falls by exp(-0.35 per metre), an assumption. Only direct sun is counted, not heat.
 
-The 3D page routes on `data/graph.json` (6,315 nodes) and its canopy scores, not on the smaller PostGIS tables, so its 2D route can differ from the one in the 2D app. Rebuild the scene with `python scripts/build_scene3d.py` (`pip install pyarrow numpy scipy shapely pillow`, needs internet). Extra data: Overture Maps 2026-12-16 (buildings and streets, ODbL, © OpenStreetMap contributors), Terrain Tiles (SRTM). three.js is MIT.
+The 3D page routes on `data/graph.json` (6,315 nodes) and its canopy scores, not on the smaller PostGIS tables, so its 2D route can differ from the one in the 2D app. Rebuild the scene with `python scripts/build_scene3d.py` (`pip install pyarrow numpy scipy shapely pillow`, needs internet). Extra data: Overture Maps 2026-12-16 (buildings and streets, ODbL, © OpenStreetMap contributors), City of Sydney trees and light poles (CC BY 4.0), ground heights © NSW Spatial Services. `neighbours.js`, `scenery.js` and `family.js` are copies from CoolPath 3D; `life.js` places them around you and mirrors them so that everyone keeps left. three.js is MIT.
 
 ## Original data and topology
 

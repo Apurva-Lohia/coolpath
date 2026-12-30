@@ -1,15 +1,16 @@
 """Build the 3D Darlington scene: dist/3d/scene.json.
 
     pip install pyarrow numpy scipy shapely pillow
-    python scripts/build_scene3d.py [--trees sydney_trees.geojson]
+    python scripts/build_scene3d.py [--trees another_inventory.geojson]
 
-Reads data/graph.json and data/trees.json (this project) and downloads two open datasets:
+Reads data/graph.json (this project) and downloads open data:
   Overture Maps   building outlines, floors, roads, rail, parks, campus trees (mostly OpenStreetMap)
-  Terrain Tiles   ground height (SRTM, about 30 m detail, so only the shape of the hills)
+  City of Sydney  trees with their height and crown width, and street lights
+  NSW 5 m DEM     ground height without buildings and trees (NSW Spatial Services)
 
 What is measured and what is estimated is recorded for every object, because shade depends on height:
   buildings  "s": 0 = height in the map, 1 = floors x 3.2 m, 2 = guessed from the kind of building
-  trees      "s": 0 = height in the tree inventory (only with --trees), 2 = guessed from the crown width
+  trees      "s": 0 = height in the council inventory, 2 = guessed from the crown width
   cars       all made up: parked along the kerb so that the streets do not look empty
 """
 from __future__ import annotations
@@ -18,6 +19,7 @@ import io
 import json
 import math
 import random
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -37,7 +39,7 @@ GUESS = {"house": 6.0, "terrace": 7.5, "semidetached_house": 6.0, "detached": 6.
          "warehouse": 8.0, "church": 11.0, "dormitory": 14.0, "hospital": 14.0, "train_station": 6.0, "roof": 4.0,
          "shelter": 3.0, "service": 3.2, "shed": 2.6, "garage": 3.0, "garages": 3.0, "carport": 2.8, "toilets": 3.2, "kiosk": 3.0}
 OPEN = {"roof", "carport", "shelter"}          # a roof on posts: you can walk under it, and low sun gets in
-WIDTH = {"motorway": 14, "trunk": 14, "primary": 13, "secondary": 12, "tertiary": 10, "residential": 8, "unclassified": 8,
+WIDTH = {"motorway": 11, "trunk": 11, "primary": 11, "secondary": 11, "tertiary": 11, "residential": 8, "unclassified": 8,
          "living_street": 6, "service": 4, "track": 3, "unknown": 4}
 FOOT = {"footway", "path", "steps", "cycleway", "pedestrian"}
 
@@ -71,31 +73,44 @@ def overture(cache: Path, theme: str, kind: str):
     return rows
 
 
-def terrain(x0, y0, x1, y1, step=20.0, z=14):
-    """Ground height on a step-metre grid. SRTM sees roofs and trees too, so it is smoothed until only the hills are left."""
+def council(layer: str, fields: str):
+    """Points from the City of Sydney open data service (CC BY 4.0)."""
+    p = CACHE / f"council_{layer}.json"
+    if not p.exists():
+        rows = []
+        while True:
+            q = {"where": "1=1", "geometry": f"{WEST},{SOUTH},{EAST},{NORTH}", "geometryType": "esriGeometryEnvelope", "inSR": 4326, "outSR": 4326,
+                 "outFields": fields, "orderByFields": "OBJECTID", "resultOffset": len(rows), "resultRecordCount": 2000, "f": "geojson"}
+            url = f"https://services1.arcgis.com/cNVyNtjGVZybOQWZ/arcgis/rest/services/{layer}/FeatureServer/0/query?" + urllib.parse.urlencode(q)
+            page = json.load(urllib.request.urlopen(url, timeout=60))["features"]
+            rows += page
+            if len(page) < 2000:
+                break
+        CACHE.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"features": rows}), encoding="utf-8")
+    return p
+
+
+def terrain(x0, y0, x1, y1, step=10.0):
+    """Bare ground (no roofs or trees) on a step-metre grid, from the NSW 5 m elevation model."""
     from PIL import Image
-    n = 2 ** z
-    tx = lambda lon: (lon + 180) / 360 * n
-    ty = lambda lat: (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
-    pad = 0.004
-    ax, bx, ay, by = (int(v) for v in (tx(WEST - pad), tx(EAST + pad), ty(NORTH + pad), ty(SOUTH - pad)))
-    rows = []
-    for y in range(ay, by + 1):
-        row = []
-        for x in range(ax, bx + 1):
-            raw = urllib.request.urlopen(f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", timeout=60).read()
-            im = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB")).astype(float)
-            row.append(im[..., 0] * 256 + im[..., 1] + im[..., 2] / 256 - 32768)
-        rows.append(np.hstack(row))
-    h = np.vstack(rows)
-    pixel = 40075016.7 * math.cos(math.radians(LAT0)) / n / 256
-    h = ndimage.gaussian_filter(ndimage.percentile_filter(h, 30, size=int(90 / pixel) | 1), 55 / pixel)
+    pad = 0.0006
+    w, s, e, n = WEST - pad, SOUTH - pad, EAST + pad, NORTH + pad
+    cols, rows = round((e - w) * MX / 5), round((n - s) * MY / 5)
+    p = CACHE / "nsw_5m.tif"
+    if not p.exists():
+        q = {"bbox": f"{w},{s},{e},{n}", "bboxSR": 4326, "imageSR": 4326, "size": f"{cols},{rows}", "format": "tiff", "pixelType": "F32",
+             "interpolation": "RSP_BilinearInterpolation", "f": "image"}
+        url = "https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_5M_Elevation/ImageServer/exportImage?" + urllib.parse.urlencode(q)
+        p.write_bytes(urllib.request.urlopen(url, timeout=90).read())
+    h = np.asarray(Image.open(io.BytesIO(p.read_bytes()))).astype(float)
+    assert h.shape == (rows, cols), h.shape
+    h = ndimage.gaussian_filter(h, 0.8)
     xs, ys = np.arange(x0, x1 + step, step), np.arange(y0, y1 + step, step)
     X, Y = np.meshgrid(xs, ys, indexing="ij")
-    col = (tx(LON0 + X.ravel() / MX) - ax) * 256
-    lat = LAT0 + Y.ravel() / MY
-    row = (np.array([ty(v) for v in lat]) - ay) * 256
-    g = ndimage.map_coordinates(h, [row, col], order=1).reshape(X.shape)
+    col = (LON0 + X.ravel() / MX - w) / (e - w) * cols - 0.5
+    row = (n - LAT0 - Y.ravel() / MY) / (n - s) * rows - 0.5
+    g = ndimage.map_coordinates(h, [row, col], order=1, mode="nearest").reshape(X.shape)
     return {"x0": x0, "y0": y0, "step": step, "nx": len(xs), "ny": len(ys), "z": np.round(g * 100).astype(int).ravel().tolist()}
 
 
@@ -165,7 +180,7 @@ def buildings():
 def main():
     global CACHE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--trees", help="the original City of Sydney tree GeoJSON; its real tree heights replace the guesses")
+    ap.add_argument("--trees", help="use this City of Sydney tree GeoJSON instead of downloading today's")
     ap.add_argument("--cache", default=str(ROOT / "data" / "raw" / "overture"))
     ap.add_argument("--out", default=str(ROOT / "dist" / "3d" / "scene.json"))
     a = ap.parse_args()
@@ -175,23 +190,15 @@ def main():
 
     # ---------- trees ----------
     trees, tree_src = [], {"inventory": 0, "with_real_height": 0, "map_only": 0}
-    if a.trees:
-        for f in json.loads(Path(a.trees).read_text(encoding="utf-8"))["features"]:
-            p = {k.lower(): v for k, v in (f.get("properties") or {}).items()}
-            if not f.get("geometry"):
-                continue
-            lon, lat = f["geometry"]["coordinates"][:2]
-            if not (WEST < lon < EAST and SOUTH < lat < NORTH):
-                continue
-            d = p.get("treecanopyns")
-            d = 4.0 if d is None else float(d)
-            h = float(p.get("treeheight") or 0)
-            if 0 < d <= 80:
-                trees.append((*to_xy([(lon, lat)])[0], d / 2, h if 1 < h < 60 else None))
-    else:
-        for t in json.loads((ROOT / "data" / "trees.json").read_text()):
-            if WEST < t["lon"] < EAST and SOUTH < t["lat"] < NORTH:
-                trees.append((*to_xy([(t["lon"], t["lat"])])[0], t["radius"], None))
+    for f in json.loads(Path(a.trees or council("Trees", "TreeHeight,TreeCanopyNS")).read_text(encoding="utf-8"))["features"]:
+        p = {k.lower(): v for k, v in (f.get("properties") or {}).items()}
+        if not f.get("geometry"):
+            continue
+        lon, lat = f["geometry"]["coordinates"][:2]
+        d = 4.0 if p.get("treecanopyns") is None else float(p["treecanopyns"])
+        h = float(p.get("treeheight") or 0)
+        if WEST < lon < EAST and SOUTH < lat < NORTH and 0 < d <= 80:
+            trees.append((*to_xy([(lon, lat)])[0], d / 2, h if 1 < h < 60 else None))
     tree_src["inventory"] = len(trees)
     tree_src["with_real_height"] = sum(t[3] is not None for t in trees)
     index = shapely.STRtree(shapely.points([t[:2] for t in trees]))
@@ -222,7 +229,8 @@ def main():
             continue
         k = "rail" if s["subtype"] == "rail" else "foot" if s["class"] in FOOT else "road"
         w = 2.6 if k == "rail" else {"steps": 2, "pedestrian": 5}.get(s["class"], 2) if k == "foot" else WIDTH.get(s["class"], 6)
-        ways.append({"k": k, "w": w, "p": ints(s["geom"].coords), **({"n": s["name"]} if s["name"] else {})})
+        street = k == "road" and s["class"] in ("trunk", "primary", "secondary", "tertiary", "residential", "unclassified")
+        ways.append({"k": k, "w": w, **({"c": s["class"]} if street else {}), "p": ints(s["geom"].coords), **({"n": s["name"]} if s["name"] else {})})
         lines.append((k, s["class"], w, s["geom"]))
     for s in overture(CACHE, "base", "land_use"):
         green = s["class"] in ("park", "garden", "grass", "pitch", "playground", "recreation_ground", "nature_reserve", "grave_yard")
@@ -264,6 +272,16 @@ def main():
     clash = shapely.STRtree(spots)
     cars = [c for i, c in enumerate(cars) if not any(j < i for j in clash.query(spots[i], "intersects"))]
 
+    # ---------- street lights ----------
+    lights = []
+    carriage = [(g, w) for k, c, w, g in lines if k == "road"]
+    for f in json.loads(council("Light_poles", "Height").read_text(encoding="utf-8"))["features"]:
+        x, y = to_xy([f["geometry"]["coordinates"][:2]])[0]
+        q = shapely.Point(x, y)
+        g, w = carriage[road_tree.nearest(q)]
+        c = g.interpolate(g.project(q))
+        lights.append([round(x * 10), round(y * 10), round(math.atan2(c.y - y, c.x - x) * 100)])
+
     # ---------- the walking network, exactly as the 2D app has it ----------
     ids = {n["id"]: i for i, n in enumerate(graph["nodes"])}
     nodes = to_xy([(n["lon"], n["lat"]) for n in graph["nodes"]])
@@ -276,7 +294,7 @@ def main():
                   "bounds": [x0, y0, x1, y1], "overture": RELEASE,
                   "buildings": {"total": len(blds), "height_in_map": n_src[0], "from_floors": n_src[1], "guessed": n_src[2]},
                   "trees": tree_src, "cars": "made up"},
-        "ground": terrain(x0, y0, x1, y1), "buildings": blds, "trees": out_trees, "cars": cars, "ways": ways, "areas": park,
+        "ground": terrain(x0, y0, x1, y1), "buildings": blds, "trees": out_trees, "cars": cars, "lights": lights, "ways": ways, "areas": park,
         "names": names, "nodes": ints(nodes), "edges": edges,
         "places": [{"name": p["name"], "xy": to_xy([(p["lon"], p["lat"])])[0].round(1).tolist()} for p in graph["places"]],
     }

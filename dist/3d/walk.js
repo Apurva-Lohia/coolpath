@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { OrbitControls } from "../vendor/OrbitControls.js";
 import { FAMILY, makeCharacter, portraits } from "./family.js";
 import { makeTown } from "./town.js";
+import { makeLife } from "./life.js";
+import { U, makeSky } from "./scenery.js";
 import { sunVector } from "./engine.mjs";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), RUN = 2, SEE = 380;
@@ -12,15 +14,15 @@ export function makeWalk({ town, view, onStatus, onPick, isPicking }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: "high-performance" });
   let sharp = Math.min(devicePixelRatio, 1.5); renderer.setPixelRatio(sharp); view.appendChild(renderer.domElement);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
-  const scene = new THREE.Scene(); scene.background = new THREE.Color("#bfe0f2"); scene.fog = new THREE.Fog("#bfe0f2", 140, SEE);
+  const scene = new THREE.Scene(); scene.fog = new THREE.Fog("#bfe0f2", 140, SEE);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 3000); camera.up.set(0, 0, 1);
   const orbit = new OrbitControls(camera, renderer.domElement); orbit.enableDamping = true; orbit.maxPolarAngle = 1.4; orbit.minDistance = 20; orbit.maxDistance = 700; orbit.enabled = false;
-  const world = makeTown(town, scene, renderer), gz = (x, y) => town.groundZ(x, y), free = world.free;
+  const world = makeTown(town, scene, renderer), life = makeLife({ town, world, scene }), gz = (x, y) => town.groundZ(x, y), free = world.free;
 
   // ---------- sun ----------
-  const sky = new THREE.HemisphereLight("#e4f0ff", "#c4bfa0", 1.8), sun = new THREE.DirectionalLight("#fff1d0", 3);
+  const heaven = makeSky(scene), sky = new THREE.HemisphereLight("#e4f0ff", "#c4bfa0", 1.8), sun = new THREE.DirectionalLight("#fff1d0", 3);
   sun.castShadow = true; sun.shadow.mapSize.setScalar(Math.min(4096, renderer.capabilities.maxTextureSize)); sun.shadow.normalBias = 0.15; sun.shadow.bias = -0.0004;
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(24, 24, 16), new THREE.MeshBasicMaterial({ color: "#ffd86b", fog: false }));
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(14, 24, 16), new THREE.MeshBasicMaterial({ color: "#fff3c0", fog: false }));
   scene.add(sky, sun, sun.target, ball);
   let now = { azimuth: 0, elevation: 45 }, dir = sunVector(now); const lit = { x: 1e9, y: 1e9, r: 0 };
   const mix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), clamp(t, 0, 1));
@@ -33,8 +35,10 @@ export function makeWalk({ town, view, onStatus, onPick, isPicking }) {
   function setSun(s) {
     now = s; dir = sunVector(s); const up = s.elevation > 0, day = s.elevation / 18;
     sun.visible = ball.visible = up; sun.color = mix("#ffb066", "#fff1d0", day); sun.intensity = 1.9 + 1.0 * clamp(day, 0, 1);
-    sky.intensity = up ? 1.7 + 0.6 * clamp(day, 0, 1) : 0.7; sky.color = up ? mix("#c9cbe6", "#dcecff", day) : new THREE.Color("#7f93c9");
-    const air = up ? mix("#f6cfa4", "#bfe0f2", day) : mix("#22304f", "#8d93b5", 1 + s.elevation / 10); scene.background.copy(air); scene.fog.color.copy(air);
+    sky.intensity = up ? 1.35 + 0.4 * clamp(day, 0, 1) : 0.75; sky.color = up ? mix("#c9cbe6", "#dcecff", day) : new THREE.Color("#7f93c9");
+    const haze = up ? mix("#ffc890", "#cfe9f7", day) : mix("#1b2745", "#c98f8a", 1 + s.elevation / 9);
+    heaven.low.copy(haze); heaven.top.copy(up ? mix("#5a7fbd", "#2583d8", day) : mix("#0b1230", "#4a5a94", 1 + s.elevation / 9)); scene.fog.color.copy(haze);
+    U.night.value = clamp((3 - s.elevation) / 7, 0, 1); U.sun.value.set(dir.x, dir.y, dir.z); world.night(U.night.value);
     aim(lit.x > 1e8 ? me.x : lit.x, lit.y > 1e8 ? me.y : lit.y, lit.r || 190, true); status();
   }
 
@@ -68,6 +72,7 @@ export function makeWalk({ town, view, onStatus, onPick, isPicking }) {
   let lead = people[0], together = true, eyes = false, speed = 7, back = 8, reach = 8, trail = [], above = false;
   const others = () => together ? people.filter(p => p !== lead) : [];
   function step(dx, dy) {
+    if (life.hits(me.x + dx, me.y + dy, 0.35) && !life.hits(me.x, me.y, 0.35)) return;
     if (free(me.x + dx, me.y + dy)) { me.x += dx; me.y += dy; return; }
     const [ux, uy] = world.obstacle(me.x + dx, me.y + dy), along = dx * ux + dy * uy;                    // slide along it
     for (const [x, y] of [[ux * along, uy * along], [dx, 0], [0, dy]]) if (Math.hypot(x, y) > 1e-4 && free(me.x + x, me.y + y)) { me.x += x; me.y += y; return; }
@@ -78,7 +83,7 @@ export function makeWalk({ town, view, onStatus, onPick, isPicking }) {
       const a = x + r * Math.cos(k * 0.2618), b = y + r * Math.sin(k * 0.2618); if (ok(a, b)) { me.x = a; me.y = b; break search; }
     }
     if (face) me.yaw = Math.atan2(face[1] - me.y, face[0] - me.x);
-    me.pitch = -0.04; me.z = gz(me.x, me.y); gather(); world.around(me.x, me.y, SEE, 99); aim(me.x, me.y, 190, true); status();
+    me.pitch = -0.04; me.z = gz(me.x, me.y); gather(); world.around(me.x, me.y, SEE, 99); if (life.stale(me.x, me.y)) life.settle(me.x, me.y); aim(me.x, me.y, 190, true); status();
   }
   function goToStart() { if (path) { let k = 1, d = 0; while (k < path.length - 1 && d < 18) { d += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]); k++; } standAt(...path[0], path[k]); } if (above) lookFromAbove(true); }
   function gather() {
@@ -158,6 +163,7 @@ export function makeWalk({ town, view, onStatus, onPick, isPicking }) {
   function keepSmooth(ms) {
     if (ms > 400) return; slow += ms; if (++seen < 45) return; const mean = slow / seen; slow = seen = 0;
     if (mean > 26 && sharp > 0.6) { sharp = Math.max(0.6, sharp * 0.8); renderer.setPixelRatio(sharp); resize(); }
+    else if (mean > 34 && life.zone) life.zone.grown.lawn.visible = false;   // still slow: do without the blades of grass
   }
   function frame(t) {
     requestAnimationFrame(frame); keepSmooth(t - t0);
@@ -172,6 +178,8 @@ export function makeWalk({ town, view, onStatus, onPick, isPicking }) {
     lead.pose(dt, moved, dir, above ? 3 : 1); moveFamily(dt, moved); for (const p of people) if (!p.body.visible) p.shade.visible = false;
     const cx = above ? orbit.target.x : me.x, cy = above ? orbit.target.y : me.y;
     if (t > loadAt) { loadAt = t + 60; if (world.around(cx, cy, above ? 750 : SEE, above ? 5 : 2).changed) renderer.shadowMap.needsUpdate = true; aim(cx, cy, above ? 480 : 190); }
+    if (!above && life.stale(me.x, me.y)) life.settle(me.x, me.y);
+    U.time.value = t / 1000; life.update(dt, t / 1000, { me, family: others(), dir, above, night: U.night.value, day: now.elevation > 1 });
     if (above) orbit.update();
     else {
       const tall = lead.spec.h, cp = Math.cos(me.pitch), dx = Math.cos(me.yaw) * cp, dy = Math.sin(me.yaw) * cp, dz = Math.sin(me.pitch);
@@ -182,10 +190,10 @@ export function makeWalk({ town, view, onStatus, onPick, isPicking }) {
       }
     }
     for (const m of pins.children) m.visible = above || Math.hypot(m.userData.at[0] - me.x, m.userData.at[1] - me.y) > 22;   // not in your face
-    marker.visible = above; marker.position.set(me.x, me.y, me.z + 10 + Math.sin(t / 300)); marker.rotation.z = t / 900; ball.position.set(camera.position.x + dir.x * 1500, camera.position.y + dir.y * 1500, camera.position.z + dir.z * 1500);
+    marker.visible = above; marker.position.set(me.x, me.y, me.z + 10 + Math.sin(t / 300)); marker.rotation.z = t / 900; ball.position.set(camera.position.x + dir.x * 1500, camera.position.y + dir.y * 1500, camera.position.z + dir.z * 1500); heaven.mesh.position.copy(camera.position);
     if (t > checkAt) { checkAt = t + 40; const p = people[turnOf++ % people.length]; if (p === lead || together) p.sunny = town.light(p.x, p.y, gz(p.x, p.y) + 0.8 * p.spec.h, dir) > 0.5; if (turnOf % 4 === 0) status(); }
     renderer.render(scene, camera);
   }
   resize(); requestAnimationFrame((t) => { t0 = t; frame(t); });
-  return { setSun, setRoutes, setPins, goToStart, standAt, lookFromAbove, choose, bring, me, free, world, faces: portraits(), family: FAMILY, setSpeed(v) { speed = v; }, get above() { return above; }, get eyes() { return eyes; }, set pitch(v) { me.pitch = v; }, info: renderer.info, renderer, scene, camera };
+  return { setSun, setRoutes, setPins, goToStart, standAt, lookFromAbove, choose, bring, me, free, world, life, faces: portraits(), family: FAMILY, setSpeed(v) { speed = v; }, get above() { return above; }, get eyes() { return eyes; }, set pitch(v) { me.pitch = v; }, info: renderer.info, renderer, scene, camera };
 }

@@ -1,12 +1,13 @@
 // Draws the town in 100 m blocks, only as far as you can see. World metres: x = east, y = north, z = up.
 import * as THREE from "three";
 import { within } from "./engine.mjs";
+import { U, textured, foliage, broadleafCrown } from "./scenery.js";
 
 const BLOCK = 100, TILE = 200, FLOOR = 3.2, BODY = 0.35;
-const BRICK = ["#b5654a", "#a8573f", "#c27a5a", "#e8dcc6", "#dfcfb4", "#e9e2d2", "#cfd6d2", "#d8b48f", "#9c5440", "#ebe6da", "#b9c7c9", "#d9a98c"];
+const LEAF = ["#5fae3a", "#74c043", "#4f9f3c", "#86c94d", "#9fcb4a", "#549a48"], BRICK = ["#b5654a", "#a8573f", "#c27a5a", "#f3e3c0", "#f6d98c", "#f4efe3", "#bcd6c4", "#e8b08a", "#a5533c", "#e9dcc6", "#a9cfe0", "#f0bfa0"];
 const TALL = ["#d9d4c8", "#c9ced0", "#b8786056", "#e4ded0", "#a9b4ba", "#cbb79b"].map(c => c.slice(0, 7));
 const ROOFS = ["#8d4a3c", "#6b6f73", "#9a5a44", "#585e63", "#7c6a5c", "#a4634c"], DECK = ["#b7b3aa", "#a7a8a6", "#c4bfb2", "#9a9c9d"];
-const LEAF = ["#5f9a4f", "#6fa85a", "#4f8a49", "#7fb163", "#88a856", "#5a9460"], CARS = ["#f4f4f0", "#c8cdd0", "#33383d", "#9aa5ab", "#d9534f", "#3f7fb5", "#f4f4f0", "#5a6b5d", "#23272b"];
+export const CARS = ["#f4f4f0", "#c8cdd0", "#33383d", "#9aa5ab", "#d9534f", "#3f7fb5", "#f4f4f0", "#f2b632", "#23272b"];
 const DOORS = ["#1f5c3a", "#a5473d", "#2f5f8a", "#6b4a35", "#2b2f36"];
 export const rand = (i) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const pick = (list, i) => list[Math.floor(rand(i) * list.length)];
@@ -41,20 +42,22 @@ function carModel() {
   for (const y of [-0.58, 0.58]) parts.push([new THREE.BoxGeometry(0.06, 0.34, 0.14).translate(2.2, y, 0.7), "#fff3c4"], [new THREE.BoxGeometry(0.06, 0.34, 0.14).translate(-2.2, y, 0.7), "#c0392b"]);
   return join(parts);
 }
-/** One storey, one window wide. White takes the wall's own colour. */
-function facade() {
+/** One storey, one window wide. White takes the wall's own colour. `glow` draws only the lit panes, for the night. */
+function facade(glow) {
   const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = c.height = 128;
   g.fillStyle = "#fff"; g.fillRect(0, 0, 128, 128); g.fillStyle = "#e9e5de"; g.fillRect(0, 124, 128, 4);
   g.fillStyle = "#f8f5ec"; g.fillRect(36, 26, 56, 72); g.fillStyle = "#4d6877"; g.fillRect(41, 31, 46, 62);
   g.fillStyle = "#86a6b5"; g.beginPath(); g.moveTo(41, 72); g.lineTo(72, 31); g.lineTo(87, 31); g.lineTo(41, 90); g.fill();
   g.fillStyle = "#f8f5ec"; g.fillRect(62, 31, 4, 62); g.fillRect(41, 60, 46, 4); g.fillStyle = "#c9c2b4"; g.fillRect(32, 98, 64, 6);
+  if (glow) { g.fillStyle = "#000"; g.fillRect(0, 0, 128, 128); g.fillStyle = "#ffc36b"; g.fillRect(41, 31, 21, 29); g.fillRect(66, 31, 21, 29); g.fillRect(41, 64, 21, 29); g.fillRect(66, 64, 21, 29); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
 export function makeTown(town, scene, renderer) {
   const raw = town.raw, gz = (x, y) => town.groundZ(x, y);
-  const paint = new THREE.MeshLambertMaterial({ vertexColors: true }), walls = new THREE.MeshLambertMaterial({ vertexColors: true, map: facade(), side: THREE.DoubleSide }), deck = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  const models = { crown: crown(), car: carModel(), trunk: join([[new THREE.CylinderGeometry(0.7, 1, 1, 7).rotateX(Math.PI / 2).translate(0, 0, 0.5), "#85644b"]]),
+  const lambert = (o = {}) => new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), paint = lambert(), leaf = foliage(), shiny = new THREE.MeshPhongMaterial({ vertexColors: true, specular: "#9fb4c4", shininess: 70 });
+  const walls = textured(lambert({ map: facade(), emissiveMap: facade(true), emissive: "#ffffff", emissiveIntensity: 0, side: THREE.DoubleSide }), "wall"), deck = textured(lambert({ side: THREE.DoubleSide }), "roof");
+  const models = { crown: crown(), leafy: broadleafCrown(), car: carModel(), trunk: join([[new THREE.CylinderGeometry(0.7, 1, 1, 7).rotateX(Math.PI / 2).translate(0, 0, 0.5), "#85644b"]]),
     door: join([[new THREE.BoxGeometry(0.1, 1.2, 2.3), "#f8f5ec"], [new THREE.BoxGeometry(0.16, 0.94, 2.14), "#ffffff"]]) };
 
   // ---------- which block holds what ----------
@@ -69,9 +72,9 @@ export function makeTown(town, scene, renderer) {
   for (const w of ways) if (w.k !== "rail") along(w.xy, 4, (x, y) => { const k = key(x, y); if (!roadPts.has(k)) roadPts.set(k, []); roadPts.get(k).push([x, y]); });
   const nearRoad = (x, y) => { let d = 60; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const p of roadPts.get(key(x + i * 25, y + j * 25)) || []) d = Math.min(d, Math.hypot(p[0] - x, p[1] - y)); return d; };
 
-  function many(geom, items, place) {
+  function many(geom, items, place, material = paint) {
     if (!items.length) return null;
-    const m = new THREE.InstancedMesh(geom, paint, items.length), o = new THREE.Object3D(), c = new THREE.Color();
+    const m = new THREE.InstancedMesh(geom, material, items.length), o = new THREE.Object3D(), c = new THREE.Color();
     items.forEach((it, i) => { const q = place(it, i); o.position.set(...q.p); o.rotation.set(0, 0, q.a || 0); o.scale.set(...(q.s || [1, 1, 1])); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.set(q.c || "#ffffff")); });
     m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); return m;
   }
@@ -93,7 +96,7 @@ export function makeTown(town, scene, renderer) {
         if (wallTop > eave) quad(ax, ay, bx, by, eave, wallTop, 0, 0.5, 0.5);
         if (q === 0 && len > 2.4 && !b.low && b.h > 2.9 && b.h < 14) {      // the front door faces the closest street
           const t = len > 5 ? 0.25 : 0.5, x = ax + (bx - ax) * t, y = ay + (by - ay) * t, nx = (by - ay) / len, ny = -(bx - ax) / len, d = nearRoad(x + nx * 2, y + ny * 2);
-          if (d < 30 && (!door || d < door.d)) door = { d, x: x + nx * 0.03, y: y + ny * 0.03, a: Math.atan2(ny, nx), z: Math.max(b.base, gz(x, y)), i: b.id };
+          if (d < 30 && (!door || d < door.d)) door = { d, x: x + nx * 0.03, y: y + ny * 0.03, a: Math.atan2(ny, nx), z: Math.max(b.base, gz(x, y)), i: b.id, along: Math.min(len, 14) };
         }
       } });
       if (door) doors.push(door);
@@ -121,16 +124,19 @@ export function makeTown(town, scene, renderer) {
       const mesh = new THREE.Mesh(geo, m); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
     }
     const dm = many(models.door, doors, d => ({ p: [d.x, d.y, d.z + 1.12], a: d.a, c: pick(DOORS, d.i) })); if (dm) g.add(dm);
-    return g;
+    g.userData.doors = doors; return g;
   }
   function fill(k) {
-    const g = new THREE.Group(); g.add(buildingMesh(k.b));
+    const g = new THREE.Group(), houses = buildingMesh(k.b); k.doors = houses.userData.doors; g.add(houses);
     const trunkR = (t) => clamp(t.h * 0.02, 0.1, 0.42);
     for (const m of [
       many(models.trunk, k.t, t => ({ p: [t.x, t.y, t.z - 0.2], s: [trunkR(t), trunkR(t), t.low + t.rz * 0.8 + 0.2] })),
-      many(models.crown, k.t, (t, i) => ({ p: [t.x, t.y, t.cz], a: rand(t.x) * 6.28, s: [t.r, t.r, t.rz], c: pick(LEAF, t.x + t.y) })),
-      many(models.car, k.c, c => ({ p: [c.x, c.y, gz(c.x, c.y)], a: c.a, c: pick(CARS, c.i) })),
+      many(models.car, k.c, c => ({ p: [c.x, c.y, gz(c.x, c.y)], a: c.a, c: pick(CARS, c.i) }), shiny),
     ]) if (m) g.add(m);
+    // two sets of crowns: real leaves close by, plain shapes further away
+    k.near = many(models.leafy, k.t, t => ({ p: [t.x, t.y, t.z + t.low], a: rand(t.x) * 6.28, s: [t.r, t.r, t.h - t.low], c: pick(LEAF, t.x + t.y) }), leaf);
+    k.far = many(models.crown, k.t, t => ({ p: [t.x, t.y, t.cz], a: rand(t.x) * 6.28, s: [t.r, t.r, t.rz], c: pick(LEAF, t.x + t.y) }));
+    if (k.near) { k.near.visible = false; g.add(k.near, k.far); }
     k.group = g; scene.add(g);
   }
 
@@ -140,10 +146,10 @@ export function makeTown(town, scene, renderer) {
   function picture(x0, y0, size, px, names) {
     const cv = document.createElement("canvas"), c = cv.getContext("2d"), k = px / size; cv.width = cv.height = px;
     const X = (p) => (p[0] - x0) * k, Y = (p) => px - (p[1] - y0) * k, here = (f) => f.ax < x0 + size && f.bx > x0 && f.ay < y0 + size && f.by > y0;
-    c.fillStyle = "#b4cd90"; c.fillRect(0, 0, px, px);
-    if (names) for (let i = 0; i < 2500; i++) { c.fillStyle = i % 2 ? "#a3c07e66" : "#c5daa266"; c.beginPath(); c.arc(rand(i + x0) * px, rand(i + 0.5 + y0) * px, (0.3 + rand(i + 0.2)) * k, 0, 7); c.fill(); }
+    c.fillStyle = "#93c95a"; c.fillRect(0, 0, px, px);
+    if (names) for (let i = 0; i < 2500; i++) { c.fillStyle = i % 2 ? "#7fba4855" : "#a8d86e55"; c.beginPath(); c.arc(rand(i + x0) * px, rand(i + 0.5 + y0) * px, (0.3 + rand(i + 0.2)) * k, 0, 7); c.fill(); }
     const trace = (xy, close) => { c.beginPath(); xy.forEach((p, i) => i ? c.lineTo(X(p), Y(p)) : c.moveTo(X(p), Y(p))); if (close) c.closePath(); };
-    const tint = { green: "#9cc479", pitch: "#86b868", paved: "#d9cfbb", water: "#8fc3d6" };
+    const tint = { green: "#7fc24a", pitch: "#6cb53f", paved: "#d9cfbb", water: "#8fc3d6" };
     for (const kind of ["green", "paved", "pitch", "water"]) for (const f of areas) if (f.k === kind && here(f)) { trace(f.xy, true); c.fillStyle = tint[kind]; c.fill(); }
     c.lineCap = c.lineJoin = "round"; const list = ways.filter(here), line = (f, w, style, dash) => { trace(f.xy); c.lineWidth = Math.max(w * k, 1); c.strokeStyle = style; c.setLineDash((dash || []).map(d => d * k)); c.stroke(); };
     for (const f of list) if (f.k === "rail") line(f, 4.4, "#a89f92");
@@ -162,7 +168,7 @@ export function makeTown(town, scene, renderer) {
   }
   const size = Math.max(town.x1 - town.x0, town.y1 - town.y0), overview = picture(town.x0, town.y0, size, 2048, false);
   const far = new THREE.CanvasTexture(overview); far.colorSpace = THREE.SRGBColorSpace; far.anisotropy = 8;
-  const farMat = new THREE.MeshLambertMaterial({ map: far }), tiles = [];
+  const farMat = textured(new THREE.MeshLambertMaterial({ map: far }), "ground"), tiles = [];
   for (let x = town.x0; x < town.x1; x += TILE) for (let y = town.y0; y < town.y1; y += TILE) {
     const n = 20, g = new THREE.PlaneGeometry(TILE, TILE, n, n).translate(x + TILE / 2, y + TILE / 2, 0), p = g.attributes.position, uv = g.attributes.uv, wide = uv.clone();
     for (let i = 0; i < p.count; i++) { p.setZ(i, gz(p.getX(i), p.getY(i))); wide.setXY(i, (p.getX(i) - town.x0) / size, (p.getY(i) - town.y0) / size); }
@@ -177,12 +183,13 @@ export function makeTown(town, scene, renderer) {
     const near = blocks.filter(k => { const on = Math.hypot(k.x - x, k.y - y) < reach + 70; if (k.group && k.group.visible !== on) { k.group.visible = on; changed = true; } return on && !k.group; });
     near.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
     for (const k of near) { if (left-- <= 0) break; fill(k); changed = true; }
+    for (const k of blocks) if (k.near && k.group.visible) { const leafy = reach < 500 && Math.hypot(k.x - x, k.y - y) < 150; if (k.near.visible !== leafy) { k.near.visible = leafy; k.far.visible = !leafy; changed = true; } }
     let art = budget > 5 ? 99 : 1;
     for (const t of tiles) {
       const d = Math.max(Math.abs(t.x - x), Math.abs(t.y - y));
       if (d < 280 && !t.sharp && art-- > 0) {
         const tex = new THREE.CanvasTexture(picture(t.x0, t.y0, TILE, 1024, true)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        t.sharp = new THREE.MeshLambertMaterial({ map: tex }); t.m.material = t.sharp; t.m.geometry.setAttribute("uv", t.own);
+        t.sharp = textured(new THREE.MeshLambertMaterial({ map: tex }), "ground"); t.m.material = t.sharp; t.m.geometry.setAttribute("uv", t.own);
       } else if (d > 420 && t.sharp) { t.sharp.map.dispose(); t.sharp.dispose(); t.sharp = null; t.m.material = farMat; t.m.geometry.setAttribute("uv", t.wide); }
     }
     const was = changed; changed = false; return { changed: was, waiting: near.length - Math.min(near.length, budget) };
@@ -207,9 +214,24 @@ export function makeTown(town, scene, renderer) {
     for (const c of carsNear(x, y)) { const dx = x - c.x, dy = y - c.y, u = dx * Math.cos(c.a) + dy * Math.sin(c.a), v = -dx * Math.sin(c.a) + dy * Math.cos(c.a); if (Math.abs(u) < 2.2 + BODY && Math.abs(v) < 0.9 + BODY) return Math.abs(u) / 2.2 > Math.abs(v) / 0.9 ? [-Math.sin(c.a), Math.cos(c.a)] : [Math.cos(c.a), Math.sin(c.a)]; }
     return null;
   }
+  /** Is there nothing solid within r metres? Used to plan everybody's paths. Moving cars don't count. */
+  function clear(x, y, r) {
+    const seen = new Set();
+    for (const [i, j] of [[0, 0], [-r, -r], [r, -r], [-r, r], [r, r]]) {
+      const cell = town.cellAt(x + i, y + j); if (!cell) return false; if (seen.has(cell)) continue; seen.add(cell);
+      for (const t of cell.t) if (Math.hypot(x - t.x, y - t.y) <= clamp(t.h * 0.02, 0.1, 0.42) + r) return false;
+      for (const b of cell.b) {
+        if (b.low > 2 || x < b.ax - r || x > b.bx + r || y < b.ay - r || y > b.by + r) continue; if (within(b, x, y)) return false;
+        for (const q of b.rings) for (let a = 0, n = q.length; a < n; a += 2) { const ax = q[a], ay = q[a + 1], ex = q[(a + 2) % n] - ax, ey = q[(a + 3) % n] - ay, t = clamp(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1), 0, 1); if (Math.hypot(x - ax - ex * t, y - ay - ey * t) <= r) return false; }
+      }
+    }
+    for (const c of carsNear(x, y)) { const dx = x - c.x, dy = y - c.y, u = Math.max(Math.abs(dx * Math.cos(c.a) + dy * Math.sin(c.a)) - 2.2, 0), v = Math.max(Math.abs(-dx * Math.sin(c.a) + dy * Math.cos(c.a)) - 0.9, 0); if (Math.hypot(u, v) <= r) return false; }
+    return true;
+  }
   const inHouse = (x, y, z) => (town.cellAt(x, y)?.b || []).some(b => z < b.base + b.h + 0.3 && z > (b.low ? b.base + b.low - 0.3 : -1e9) && within(b, x, y));
   const inCrown = (x, y, z) => (town.cellAt(x, y)?.t || []).some(t => ((x - t.x) / t.r) ** 2 + ((y - t.y) / t.r) ** 2 + ((z - t.cz) / t.rz) ** 2 < 0.95);
-  return { around, obstacle, free: (x, y) => !obstacle(x, y), inHouse, inCrown, overview, size, tiles, ways, blocks };
+  const night = (v) => { walls.emissiveIntensity = v * 0.85; };
+  return { night, clear, picture, carGeometry: models.car, around, obstacle, free: (x, y) => !obstacle(x, y), inHouse, inCrown, overview, size, tiles, ways, blocks };
 }
 export function pairs(p) { const out = []; for (let i = 0; i < p.length; i += 2) out.push([p[i] / 10, p[i + 1] / 10]); return out; }
 function along(xy, step, f) {

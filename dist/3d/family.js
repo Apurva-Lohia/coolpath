@@ -10,14 +10,15 @@ export const FAMILY = [
   { id: "boy",     name: "Boy",     h: 1.12, top: "#e2643b", legs: "#33638a", hair: "#231a16", style: "cap", head: 1.45 },
   { id: "dog",     name: "Dog",     h: 0.62, dog: true },
 ];
-const SKIN = "#b97f5b", SHOE = "#2b2b30";
+const BROWN = "#b97f5b", SHOE = "#2b2b30";
 
+export const turnTo = (from, to, k) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * Math.min(1, k);
 const zUp = (g) => g.rotateX(Math.PI / 2);
-const tube = (rTop, rLow, z0, z1, x = 0, y = 0) => zUp(new THREE.CylinderGeometry(rTop, rLow, z1 - z0, 10)).translate(x, y, (z0 + z1) / 2);
-const ball = (r, x, y, z, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, 12, 9).scale(sx, sy, sz).translate(x, y, z);
-const box = (l, w, h, x, y, z) => new THREE.BoxGeometry(l, w, h).translate(x, y, z);
+export const tube = (rTop, rLow, z0, z1, x = 0, y = 0) => zUp(new THREE.CylinderGeometry(rTop, rLow, z1 - z0, 10)).translate(x, y, (z0 + z1) / 2);
+export const ball = (r, x, y, z, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, 12, 9).scale(sx, sy, sz).translate(x, y, z);
+export const box = (l, w, h, x, y, z) => new THREE.BoxGeometry(l, w, h).translate(x, y, z);
 
-function mesh(parts, material) {
+export function mesh(parts, material) {
   const pos = [], nor = [], col = [], c = new THREE.Color();
   for (const [g, hex] of parts) {
     const n = g.index ? g.toNonIndexed() : g, p = n.attributes.position; c.set(hex);
@@ -34,11 +35,12 @@ function limb(x, y, z, parts, material, phase, swing) {
 }
 
 function person(s, mat) {                                // drawn 1.75 m tall, then scaled
-  const g = new THREE.Group(), H = 0.16 * (s.head || 1), hz = 1.42 + H * 1.05, body = [];
+  const SKIN = s.skin || BROWN, g = new THREE.Group(), H = 0.16 * (s.head || 1), hz = 1.42 + H * 1.05, body = [];
   body.push([tube(0.17, 0.2, 0.86, 1.4), s.top], [ball(0.17, 0, 0, 1.39, 1, 1.15, 0.45), s.top], [tube(0.07, 0.08, 1.36, 1.5), SKIN], [tube(0.2, 0.19, 0.76, 0.9), s.legs]);
   if (s.skirt) body.push([tube(0.19, 0.36, 0.42, 0.95), s.legs]);
   body.push([ball(H, 0, 0, hz, 1, 0.95, 1.08), SKIN], [ball(H * 0.17, H * 0.98, 0, hz - H * 0.08), SKIN]);
   for (const y of [-1, 1]) body.push([ball(H * 0.12, H * 0.9, y * H * 0.36, hz + H * 0.14), "#1c1715"], [ball(H * 0.2, 0, y * H * 0.95, hz), SKIN]);
+  if (!s.beard) body.push([new THREE.TorusGeometry(H * 0.26, H * 0.045, 5, 10, Math.PI).rotateZ(Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(H * 0.9, 0, hz - H * 0.3), "#8f3b3b"]);
   if (s.beard) body.push([ball(H * 0.72, H * 0.34, 0, hz - H * 0.52, 0.95, 1.05, 0.75), s.hair]);
   if (s.glasses) for (const y of [-1, 1]) body.push([new THREE.TorusGeometry(H * 0.24, H * 0.05, 6, 14).rotateY(Math.PI / 2).translate(H * 1.03, y * H * 0.36, hz + H * 0.14), "#2b2b30"]);
   body.push([ball(H * 1.08, -H * 0.16, 0, hz + H * 0.24, 1, 1, 0.98), s.style === "cap" ? "#2f6f9f" : s.hair]);
@@ -52,13 +54,13 @@ function person(s, mat) {                                // drawn 1.75 m tall, t
     g.add(limb(0, y * 0.1, 0.84, [[tube(0.09, 0.07, -0.76, 0), s.skirt ? SKIN : s.legs], [box(0.26, 0.12, 0.09, 0.05, 0, -0.79), SHOE]], mat, y > 0 ? 0 : Math.PI, 0.62));
     const arm = [[tube(0.065, 0.055, -0.3, 0.02), s.top], [tube(0.045, 0.04, -0.56, -0.28), SKIN], [ball(0.06, 0, 0, -0.6), SKIN]];
     if (s.cane && y < 0) arm.push([tube(0.02, 0.02, -1.3, -0.56, 0.05), "#6b4a35"], [box(0.16, 0.04, 0.04, 0.02, 0, -0.56), "#6b4a35"]);
-    g.add(limb(0, y * 0.25, 1.36, arm, mat, y > 0 ? Math.PI : 0, s.cane && y < 0 ? 0.2 : 0.5));
+    const m = limb(0, y * 0.25, 1.36, arm, mat, y > 0 ? Math.PI : 0, s.cane && y < 0 ? 0.2 : 0.5); m.userData.arm = y > 0 ? "left" : "right"; g.add(m);
   }
   g.scale.setScalar(s.h / 1.75);
   return g;
 }
 function dog(s, mat) {
-  const g = new THREE.Group(), coat = "#b8793f", dark = "#7c4d27";
+  const g = new THREE.Group(), coat = s.coat || "#b8793f", dark = s.dark || "#7c4d27";
   g.add(mesh([[ball(0.19, 0, 0, 0.42, 1.9, 0.9, 0.95), coat], [ball(0.13, 0.38, 0, 0.58, 1, 0.9, 1), coat], [ball(0.075, 0.5, 0, 0.54, 1.3, 1, 0.8), "#e8cfae"], [ball(0.03, 0.6, 0, 0.57), "#1c1715"],
     [ball(0.06, 0.34, 0.12, 0.58, 0.7, 0.5, 1.5), dark], [ball(0.06, 0.34, -0.12, 0.58, 0.7, 0.5, 1.5), dark], [ball(0.018, 0.48, 0.06, 0.63), "#1c1715"], [ball(0.018, 0.48, -0.06, 0.63), "#1c1715"],
     [tube(0.11, 0.12, 0.44, 0.49, 0.29), "#c2476b"], [ball(0.05, -0.42, 0, 0.6, 0.8, 0.7, 2.4), dark]], mat));
@@ -67,16 +69,24 @@ function dog(s, mat) {
   return g;
 }
 
-const SKIN_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
+export const SKIN_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
 // a flat copy of the character laid on the ground. The stencil keeps overlapping limbs from doubling the darkness.
-const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: "#16241c", transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide,
+export const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: "#16241c", transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide,
   stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+
+const turn = new THREE.Matrix4(), size = new THREE.Vector3();
+/** Flatten something standing at o.x, o.y, o.z onto the ground, away from the sun. */
+export function layShadow(shade, o, sun, scale = 1) {
+  const k = Math.min(1 / sun.z, 5);
+  shade.matrix.set(1, 0, -sun.x * k, o.x, 0, 1, -sun.y * k, o.y, 0, 0, 0.001, o.z + 0.05, 0, 0, 0, 1).multiply(turn.makeRotationZ(o.heading)).scale(size.setScalar(scale));
+  shade.matrixWorldNeedsUpdate = true;
+}
 
 /** One family member: `body` to look at and `shade`, its own shadow on the ground. */
 export function makeCharacter(spec) {
   const build = spec.dog ? dog : person, body = new THREE.Group(), shade = new THREE.Group(), figure = build(spec, SKIN_MAT), flat = build(spec, SHADOW_MAT);
   body.add(figure); shade.add(flat); shade.matrixAutoUpdate = false; shade.traverse(o => { o.frustumCulled = false; o.renderOrder = 2; });
-  const turn = new THREE.Matrix4(), lay = new THREE.Matrix4(); let phase = 0, amount = 0;
+  let phase = 0, amount = 0;
   const me = {
     spec, body, shade, x: 0, y: 0, z: 0, heading: 0, sunny: false,
     /** Move the legs for a step of `dist` metres in `dt` seconds, and lay the shadow away from the sun. */
@@ -84,14 +94,19 @@ export function makeCharacter(spec) {
       const speed = dist / Math.max(dt, 1e-3);
       amount += ((speed > 0.2 ? Math.min(1.25, 0.65 + speed * 0.05) : 0) - amount) * Math.min(1, dt * 10);
       phase += Math.min(speed * 2.4 / Math.sqrt(spec.h), 17) * dt;
-      for (const g of [figure, flat]) g.children.forEach(m => { if (m.userData.swing) m.rotation.y = Math.sin(phase + m.userData.phase) * m.userData.swing * amount; });
+      for (const g of [figure, flat]) g.children.forEach(m => { if (m.userData.swing) {
+        const side = m.userData.arm, held = side && me.arm ? me.arm[side] : null;     // arms that are busy don't swing
+        m.rotation.y = held ?? Math.sin(phase + m.userData.phase) * m.userData.swing * amount; m.rotation.x = 0;
+        if (!side && me.arm?.ride) m.rotation.y = -0.95 + 0.42 * Math.sin(phase * 0.6 + m.userData.phase);
+        if (side && me.arm?.bent) m.rotation.y = m.rotation.y * 0.9 - 0.55;
+        if (side === "left" && me.waving) { m.rotation.y = 0; m.rotation.x = 2.55 + 0.3 * Math.sin(performance.now() / 110); }
+        if (!side && me.kick > 0 && m.userData.phase === 0) m.rotation.y = -1.1 * Math.sin(me.kick / 0.35 * Math.PI);
+      } });
       const bob = Math.abs(Math.cos(phase)) * 0.045 * amount * spec.h;
-      body.position.set(me.x, me.y, me.z + bob); body.rotation.z = me.heading; body.scale.setScalar(scale);
+      body.position.set(me.x, me.y, me.z + (me.lift || bob)); body.rotation.z = me.heading; body.scale.setScalar(scale);
       shade.visible = body.visible && me.sunny && sun.z > 0.06;
       if (!shade.visible) return;
-      const k = Math.min(1 / sun.z, 5);
-      lay.set(1, 0, -sun.x * k, me.x, 0, 1, -sun.y * k, me.y, 0, 0, 0.001, me.z + 0.05, 0, 0, 0, 1);
-      shade.matrix.copy(lay).multiply(turn.makeRotationZ(me.heading)).scale(new THREE.Vector3(scale, scale, scale)); shade.matrixWorldNeedsUpdate = true;
+      layShadow(shade, me, sun, scale);
     },
   };
   return me;
